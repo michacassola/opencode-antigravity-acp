@@ -3220,6 +3220,45 @@ describe("Auxiliary session hooks, fallback title, parameterized data: URIs", ()
     })
   })
 
+  test("title: unwraps OpenCode's 'Here is the first message...' <message> wrapper", async () => {
+    await withPluginHooks(async (regs) => {
+      const scoped = regs.find((r) => r.name === "title" && r.opts?.providerID === ACP_PROVIDER_ID)!
+      const wrapped: any = {
+        model: { providerID: ACP_PROVIDER_ID },
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Here is the first message of the conversation:\n<message>\n  Run a quick smoke test\n</message>\nGenerate a short title.",
+              },
+            ],
+          },
+        ],
+      }
+      await Effect.runPromise(scoped.fn(wrapped))
+      expect(wrapped.result).toBe("Run a quick smoke test")
+
+      const emptyWrapped: any = {
+        model: { providerID: ACP_PROVIDER_ID },
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Here is the first message of the conversation:\n<message>   </message>",
+              },
+            ],
+          },
+        ],
+      }
+      await Effect.runPromise(scoped.fn(emptyWrapped))
+      expect(emptyWrapped.result).toBeUndefined()
+    })
+  })
+
   test("title: an image- or file-only first user message gets a local 'Attachment' title", async () => {
     await withPluginHooks(async (regs) => {
       const scoped = regs.find((r) => r.name === "title" && r.opts?.providerID === ACP_PROVIDER_ID)!
