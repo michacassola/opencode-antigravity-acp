@@ -3357,6 +3357,58 @@ describe("Auxiliary session hooks, fallback title, parameterized data: URIs", ()
       }
     })
 
+    test("sets the title only once when ANTIGRAVITY_ACP_TITLE_SYNC=once, including across resetSession", async () => {
+      const prev = process.env.ANTIGRAVITY_ACP_TITLE_SYNC
+      process.env.ANTIGRAVITY_ACP_TITLE_SYNC = "once"
+      try {
+        const { bridge, applied, attempts, runTurn, settled } = makeTitleBridge({
+          currentTitle: () => DEFAULT_TITLE,
+          updates: ["Initial Title", "Later Title", "After Reset Title"],
+        })
+        await runTurn("ses-title-once")
+        await settled("ses-title-once")
+        await runTurn("ses-title-once")
+        await settled("ses-title-once")
+        await bridge.resetSession("ses-title-once")
+        await runTurn("ses-title-once")
+        await settled("ses-title-once")
+        expect(attempts).toEqual(["Initial Title"])
+        expect(applied).toEqual(["Initial Title"])
+        await bridge.disposeAll()
+      } finally {
+        if (prev === undefined) delete process.env.ANTIGRAVITY_ACP_TITLE_SYNC
+        else process.env.ANTIGRAVITY_ACP_TITLE_SYNC = prev
+      }
+    })
+
+    test("ANTIGRAVITY_ACP_TITLE_SYNC=once retries after a failed initial update, then locks after success", async () => {
+      const prev = process.env.ANTIGRAVITY_ACP_TITLE_SYNC
+      process.env.ANTIGRAVITY_ACP_TITLE_SYNC = "once"
+      try {
+        let fail = true
+        const { bridge, applied, attempts, runTurn, settled } = makeTitleBridge({
+          currentTitle: () => DEFAULT_TITLE,
+          updates: ["Initial Title", "Initial Title", "Later Title"],
+          updateImpl: () => (fail ? Effect.fail(new Error("update failed")) : Effect.void),
+        })
+        await runTurn("ses-title-once-retry")
+        await settled("ses-title-once-retry")
+        expect(attempts).toEqual(["Initial Title"])
+        expect(applied).toEqual([])
+        fail = false
+        await runTurn("ses-title-once-retry")
+        await settled("ses-title-once-retry")
+        await runTurn("ses-title-once-retry")
+        await settled("ses-title-once-retry")
+        expect(attempts).toEqual(["Initial Title", "Initial Title"])
+        expect(applied).toEqual(["Initial Title"])
+        await bridge.disposeAll()
+      } finally {
+        if (prev === undefined) delete process.env.ANTIGRAVITY_ACP_TITLE_SYNC
+        else process.env.ANTIGRAVITY_ACP_TITLE_SYNC = prev
+      }
+    })
+
     test("a failed title update is retried by the next identical suggestion", async () => {
       let fail = true
       const { bridge, applied, attempts, runTurn, settled } = makeTitleBridge({

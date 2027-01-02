@@ -161,6 +161,8 @@ interface BridgeSession {
   lastTitleSent?: string
   /** A title lookup/update is running: later suggestions are dropped so they cannot race it. */
   titleUpdating?: boolean
+  /** Once `ANTIGRAVITY_ACP_TITLE_SYNC=once` has set (or observed) a non-placeholder title, never update again. */
+  titleLocked?: boolean
   contextSnapshot?: SessionContextSnapshot
   activeTurn?: ActiveTurn
   startLock?: Promise<void>
@@ -2148,7 +2150,9 @@ export class SessionBridgeManager {
   private handleAcpUpdate(s: BridgeSession, update: AcpSessionUpdate): void {
     const kind = update.sessionUpdate
     if (kind === "session_info_update" && typeof update.title === "string" && update.title.trim()) {
-      if (process.env.ANTIGRAVITY_ACP_TITLE_SYNC === "off") return
+      const titleSyncMode = process.env.ANTIGRAVITY_ACP_TITLE_SYNC
+      if (titleSyncMode === "off") return
+      if (titleSyncMode === "once" && s.titleLocked) return
       const title = update.title.trim()
       if (s.lastTitleSent !== title && !s.titleUpdating) {
         // Only replace OpenCode's placeholder title, never one the user set, and remember the
@@ -2158,12 +2162,18 @@ export class SessionBridgeManager {
           Effect.suspend(() => this.ctx.session.get({ sessionID: s.sessionID as any })).pipe(
             Effect.flatMap((info) => {
               if (!info || typeof info !== "object" || !isDefaultSessionTitle((info as any).title)) {
+                if (titleSyncMode === "once" && info && typeof info === "object") {
+                  s.titleLocked = true
+                }
                 return Effect.void
               }
               return this.ctx.session.update({ sessionID: s.sessionID as any, title }).pipe(
                 Effect.tap(() =>
                   Effect.sync(() => {
                     s.lastTitleSent = title
+                    if (titleSyncMode === "once") {
+                      s.titleLocked = true
+                    }
                   }),
                 ),
               )
